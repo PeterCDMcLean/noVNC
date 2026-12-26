@@ -13,6 +13,11 @@ import * as browser from "../util/browser.js";
 //
 // Keyboard event handler
 //
+ 
+function isPrintable(keysym) {
+    return (keysym >= 0x20 && keysym <= 0x7e) ||
+           (keysym >= 0xa0 && keysym <= 0xff);
+}
 
 export default class Keyboard {
     constructor(target) {
@@ -21,7 +26,8 @@ export default class Keyboard {
         this._keyDownList = {};         // List of depressed keys
                                         // (even if they are happy)
         this._altGrArmed = false;       // Windows AltGr detection
-
+        this._syntheticShift = new Set(); // Codes with a synthesized Shift
+ 
         // keep these here so we can refer to them later
         this._eventHandlers = {
             'keyup': this._handleKeyUp.bind(this),
@@ -89,6 +95,16 @@ export default class Keyboard {
         let keysym = KeyboardUtil.getKeysym(e);
         let numlock = e.getModifierState('NumLock');
         let capslock = e.getModifierState('CapsLock');
+        
+        // Input method editors (e.g. the on-screen keyboard on Android)
+        // can report key events that do not match the text they produce.
+        // Such events have keyCode 229 and either no keysym at all or a
+        // keysym for a key that does not correspond to the committed
+        // text. The text itself is delivered through an input event, so
+        // leave these events alone for the input handler to deal with.
+        if ((e.isComposing || e.keyCode === 229) && (keysym === null)) {
+            return;
+        }
 
         // getModifierState for NumLock is not supported on mac and ios and always returns false.
         // Set to null to indicate unknown/unsupported instead.
@@ -129,9 +145,9 @@ export default class Keyboard {
                 // after each other
                 this._sendKeyEvent(keysym, code, true, numlock, capslock);
                 this._sendKeyEvent(keysym, code, false, numlock, capslock);
+                stopEvent(e)
             }
 
-            stopEvent(e);
             return;
         }
 
@@ -207,7 +223,19 @@ export default class Keyboard {
             this._altGrCtrlTime = e.timeStamp;
             return;
         }
-
+        
+        // Some on-screen keyboards report shifted characters directly
+        // (e.g. "@" with shiftKey set), without a separate Shift key
+        // event. Servers, and in particular QEMU's scancode based key
+        // handling, need the modifier key itself to produce the
+        // character, so synthesize one around the key.
+        if (e.shiftKey && isPrintable(keysym) &&
+            !('ShiftLeft' in this._keyDownList) &&
+            !('ShiftRight' in this._keyDownList)) {
+            this._sendKeyEvent(KeyTable.XK_Shift_L, 'ShiftLeft', true, numlock, capslock);
+            this._syntheticShift.add(code);
+        }
+        
         this._sendKeyEvent(keysym, code, true, numlock, capslock);
     }
 
@@ -228,7 +256,13 @@ export default class Keyboard {
         }
 
         this._sendKeyEvent(this._keyDownList[code], code, false);
-
+        
+        // Release a Shift key we synthesized in _handleKeyDown()
+        if (this._syntheticShift.has(code)) {
+            this._syntheticShift.delete(code);
+            this._sendKeyEvent(KeyTable.XK_Shift_L, 'ShiftLeft', false);
+        }
+    
         // Windows has a rather nasty bug where it won't send key
         // release events for a Shift button if the other Shift is still
         // pressed
@@ -262,6 +296,7 @@ export default class Keyboard {
         for (let code in this._keyDownList) {
             this._sendKeyEvent(this._keyDownList[code], code, false);
         }
+        this._syntheticShift.clear()
         Log.Debug("<< Keyboard.allKeysUp");
     }
 
