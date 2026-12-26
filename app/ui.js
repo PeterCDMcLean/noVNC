@@ -1716,7 +1716,19 @@ const UI = {
             UI.rfb.sendKey(KeyTable.XK_BackSpace, "Backspace");
         }
         for (let i = newLen - inputs; i < newLen; i++) {
-            UI.rfb.sendKey(keysyms.lookup(newValue.charCodeAt(i)));
+            const charCode = newValue.charCodeAt(i);
+            const keysym = keysyms.lookup(charCode);
+            // On-screen keyboards deliver text instead of key events,
+            // so any Shift modifier needed for the character on a US
+            // keyboard layout has to be supplied by us. Servers that
+            // map via the physical key (e.g. QEMU) need to see it.
+            if (UI.isShiftedChar(charCode)) {
+                UI.rfb.sendKey(KeyTable.XK_Shift_L, "ShiftLeft", true);
+                UI.rfb.sendKey(keysym);
+                UI.rfb.sendKey(KeyTable.XK_Shift_L, "ShiftLeft", false);
+            } else {
+                UI.rfb.sendKey(keysym);
+            }
         }
 
         // Control the text content length in the keyboardinput element
