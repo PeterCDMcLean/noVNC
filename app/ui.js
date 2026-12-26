@@ -1666,6 +1666,12 @@ const UI = {
         UI.rfb.sendKey(keysym, code, down);
     },
 
+    // Characters that require Shift on a US keyboard layout
+    isShiftedChar(charCode) {
+        return ((charCode >= 0x41) && (charCode <= 0x5a)) ||
+            '~!@#$%^&*()_+{}|:"<>?'.includes(String.fromCharCode(charCode));
+    },
+         
     // When normal keyboard events are left uncought, use the input events from
     // the keyboardinput element instead and generate the corresponding key events.
     // This code is required since some browsers on Android are inconsistent in
